@@ -38,7 +38,7 @@
   },
   {
     "processor_name": "rich_text",
-    "text": "{{exif.FocalLengthIn35mmFormat|replace(' ', '')|default('-')}} f/{{exif.AperatureValue or exif.FNumber|default('-')}} {{exif.ShutterSpeed or exif.ShutterSpeedValue|default('-')}}s ISO{{exif.ISO|default('0')}}",
+    "text": "{{(exif.FocalLengthIn35mmFormat or exif.FocalLength|default('-'))|replace(' ', '')}} f/{{exif.FNumber or exif.ApertureValue|default('-')}} {{exif.ShutterSpeed or exif.ShutterSpeedValue|default('-')}}s ISO{{exif.ISO|default('0')}}",
     "font_path": "fonts/AlibabaPuHuiTi-2-45-Light.otf",
     "height": "{{vh(3)}}",
     "trim": true,

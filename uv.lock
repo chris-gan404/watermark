@@ -339,7 +339,7 @@ wheels = [
 
 [[package]]
 name = "semi-photo-utils"
-version = "2.1.5"
+version = "2.1.11"
 source = { virtual = "." }
 dependencies = [
     { name = "flask" },

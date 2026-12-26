@@ -3,6 +3,7 @@ import json
 import os
 import time
 import uuid
+from copy import deepcopy
 from abc import ABC, abstractmethod
 from enum import Enum
 from itertools import chain
@@ -34,6 +35,14 @@ class PipelineContext(MutableMapping):
 
     def getint(self, key: str, default: int = 0) -> int:
         return int(self.get(key, default))
+
+    def getlist(self, key: str) -> list:
+        value = self.get(key, [])
+        if isinstance(value, str):
+            value = json.loads(value)
+        if not isinstance(value, list):
+            raise ValueError(f"{key} must be a list")
+        return value
 
     def getenum(self, key: str, default: Any = None, enum: Type[Enum] = None) -> Any:
         value = self.get(key, default)
@@ -71,7 +80,11 @@ class PipelineContext(MutableMapping):
 
     def get_buffer(self) -> List[Image]:
         if not self.get("buffer_loaded", False) and self.get("buffer_path"):
-            self.set("buffer", [ImageOps.exif_transpose(Image.open(path)) for path in self.get("buffer_path")])
+            images = []
+            for path in self.get("buffer_path"):
+                with Image.open(path) as image:
+                    images.append(ImageOps.exif_transpose(image))
+            self.set("buffer", images)
             self.set("buffer_loaded", True)
         return self.get("buffer", [])
 
@@ -82,8 +95,7 @@ class PipelineContext(MutableMapping):
         if not (force_save or self.get("save_buffer", False)):
             return self
         directory = self.get("output", "./tmp")
-        if not os.path.isdir(directory):
-            os.makedirs(directory)
+        os.makedirs(directory, exist_ok=True)
         buffer_path = []
         for img in self.get_buffer():
             if img.mode == "RGB":
@@ -101,7 +113,7 @@ class PipelineContext(MutableMapping):
                 save_kwargs[ICC_PROFILE_KEY] = icc_profile
             img.save(path, **save_kwargs)
             logger.debug(f"Saved image: {path}")
-        buffer_path.append(path)
+            buffer_path.append(path)
         self.set("buffer_path", buffer_path)
         return self
 
@@ -269,7 +281,8 @@ def register_processor(key: str, processor_cls: Type['ImageProcessor']):
     logger.debug(f"Registered processor: {key} -> {processor_cls.__name__}")
 
 
-def start_process(data: List[dict], input_path: str = None, output_path: str = None, initial_buffer: List = None):
+def start_process(data: List[dict], input_path: str = None, output_path: str = None, initial_buffer: List = None,
+                  *, exif=None, export_config=None, before_export=None):
     """
     执行处理管道
 
@@ -278,8 +291,14 @@ def start_process(data: List[dict], input_path: str = None, output_path: str = N
         input_path: 输入文件路径
         output_path: 输出文件路径
         initial_buffer: 初始图像缓冲区（可选，用于不从文件加载的情况）
+        exif: 调用方已读取的元数据
+        export_config: 该批次使用的导出配置
+        before_export: 编码前对最终图像执行的处理函数
     """
-    nodes = [PipelineContext(datum) for datum in data]
+    if not isinstance(data, list) or not data or not all(isinstance(item, dict) for item in data):
+        raise ValueError("模板需要包含至少一个处理步骤")
+    # Keep runtime buffers and computed dimensions out of reusable templates.
+    nodes = [PipelineContext(deepcopy(datum)) for datum in data]
 
     # Pillow operations that create a new image do not reliably propagate
     # image.info. Keep the source ICC profile as explicit pipeline metadata.
@@ -303,7 +322,8 @@ def start_process(data: List[dict], input_path: str = None, output_path: str = N
 
     # 填充 exif 信息
     if input_path is not None:
-        exif = get_exif(input_path)
+        if exif is None:
+            exif = get_exif(input_path)
         for node in nodes:
             if 'exif' not in node:
                 node['exif'] = exif
@@ -321,7 +341,7 @@ def start_process(data: List[dict], input_path: str = None, output_path: str = N
 
         processor_instance: ImageProcessor = processor()
         if 'select' in node:
-            indexes = json.loads(node['select'])
+            indexes = node.getlist('select')
             flattened = list(chain.from_iterable([all_buffer[i] for i in indexes]))
             node.update_buffer(flattened)
         else:
@@ -335,7 +355,9 @@ def start_process(data: List[dict], input_path: str = None, output_path: str = N
                 # 将数组的数组展平为数组
                 flattened = list(chain.from_iterable(buffers_to_merge))
                 node.update_buffer(flattened)
-                last_merger_idx = idx
+
+        if processor_instance.category() == "merger":
+            last_merger_idx = idx
 
         processor_instance.process(node)
         output = node.get_buffer()
@@ -346,14 +368,22 @@ def start_process(data: List[dict], input_path: str = None, output_path: str = N
         # Export a clean pixel image. Source EXIF/XMP/IPTC metadata is used by
         # the template only and must not be copied to the generated file,
         # especially GPS coordinates and detailed location information.
-        export_image = nodes[-1].get_buffer()[0].convert("RGB")
+        export_image = nodes[-1].get_buffer()[0]
+        if before_export:
+            export_image = before_export(export_image)
+        keep_alpha = os.path.splitext(output_path)[1].lower() in {'.png', '.webp'} and (
+            'A' in export_image.getbands() or 'transparency' in export_image.info
+        )
+        export_image = export_image.convert("RGBA" if keep_alpha else "RGB")
         export_image.info.clear()
+        if export_config is None:
+            export_config = load_config()
         save_kwargs = {
-            "quality": load_config().getint('DEFAULT', 'quality'),
-            "subsampling": load_config().getint('DEFAULT', 'subsampling'),
+            "quality": export_config.getint('DEFAULT', 'quality'),
+            "subsampling": export_config.getint('DEFAULT', 'subsampling'),
         }
         if icc_profile:
             save_kwargs[ICC_PROFILE_KEY] = icc_profile
         export_image.save(output_path, **save_kwargs)
-        logger.success(f"Generated new image: {output_path}")
+        logger.debug(f"Encoded image: {output_path}")
     return nodes[-1].get_buffer()[0]

@@ -3,7 +3,7 @@ from jinja2 import pass_context
 from core.configs import logos_dir
 from core.geocoding import extract_gps_coordinates, reverse_geocode_state_city
 
-MAX_LOCATION_CHARS = 24
+MAX_LOCATION_CHARS = 32
 ELLIPSIS = '...'
 
 DATE_KEYS = (
@@ -70,7 +70,9 @@ def exif_location(exif: dict) -> str:
 
     coordinates = extract_gps_coordinates(exif)
     if coordinates:
-        return reverse_geocode_state_city(*coordinates)
+        resolved = reverse_geocode_state_city(*coordinates)
+        if resolved:
+            return resolved
 
     city = _first_exif_value(exif, ('City',))
     if state or city:

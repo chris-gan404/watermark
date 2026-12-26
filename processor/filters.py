@@ -1,10 +1,9 @@
-import json
 import re
 from abc import ABC
 from typing import Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from core.util import get_exif
 from processor.core import ImageProcessor, PipelineContext, start_process, get_processor
@@ -60,7 +59,7 @@ class ResizeFilter(FilterProcessor):
                 else:
                     ctx.set("success", False)
                     return
-                target_size = (int(img.width * scale_f), int(img.height * scale_f))
+                target_size = (max(1, int(img.width * scale_f)), max(1, int(img.height * scale_f)))
 
             ret_img = img.resize(target_size, resample=Image.Resampling.LANCZOS)
             buffer.append(ret_img)
@@ -226,24 +225,26 @@ class MarginWithRatioFilter(FilterProcessor):
         buffer = ctx.get_buffer()
         if not buffer:
             return
-        real_ratio = 1. * int(ctx.get_exif().get('ImageWidth')) / int(ctx.get_exif().get('ImageHeight'))
+        img = buffer[0]
+        exif = ctx.get_exif() or {}
         if 'ratio' in ctx and MarginWithRatioFilter.ratio_pattern.match(ctx.get("ratio")):
             ratio_w, ratio_h = ctx.get("ratio").split(':')
             real_ratio = 1. * float(ratio_w) / float(ratio_h)
-        img = buffer[0]
+        else:
+            real_ratio = int(exif.get('ImageWidth', img.width)) / int(exif.get('ImageHeight', img.height))
         cur_ratio = 1. * img.width / img.height
         if cur_ratio - real_ratio > MarginWithRatioFilter.ratio_threshold:
             # 图片太宽, 增加高度
-            new_h = int(img.width / real_ratio)
+            new_h = round(img.width / real_ratio)
             pad_vertical = new_h - img.height
-            ctx.set('top_margin', pad_vertical / 2)
-            ctx.set('bottom_margin', pad_vertical - pad_vertical / 2)
-        elif cur_ratio - real_ratio < MarginWithRatioFilter.ratio_threshold:
+            ctx.set('top_margin', pad_vertical // 2)
+            ctx.set('bottom_margin', pad_vertical - pad_vertical // 2)
+        elif cur_ratio - real_ratio < -MarginWithRatioFilter.ratio_threshold:
             # 图片太窄, 增加宽度
-            new_w = int(img.height * real_ratio)
+            new_w = round(img.height * real_ratio)
             pad_horizontal = new_w - img.width
-            ctx.set('left_margin', pad_horizontal / 2)
-            ctx.set('right_margin', pad_horizontal - pad_horizontal / 2)
+            ctx.set('left_margin', pad_horizontal // 2)
+            ctx.set('right_margin', pad_horizontal - pad_horizontal // 2)
         else:
             return
         MarginFilter().process(ctx)
@@ -278,7 +279,7 @@ class WatermarkFilter(FilterProcessor):
         left_logo = _open_optional_image(ctx.get("left_logo"))
         right_logo = _open_optional_image(ctx.get("right_logo"))
         center_logo = _open_optional_image(ctx.get("center_logo"))
-        center_logo_height = ctx.getint("center_logo_height")
+        center_logo_height = ctx.getint("center_logo_height", ctx.getint("center_height"))
 
         canvas_width = img.width + left_margin + right_margin
         canvas_height = img.height + top_margin + bottom_margin
@@ -287,7 +288,7 @@ class WatermarkFilter(FilterProcessor):
         # 新建画布
         canvas = Image.new("RGBA", (canvas_width, canvas_height), color)
         # 主图
-        canvas.paste(img, (left_margin, top_margin), mask=img if img.mode == 'RGBA' else None)
+        canvas.alpha_composite(img if img.mode == 'RGBA' else img.convert('RGBA'), (left_margin, top_margin))
         # 底部区域
         footer_start_y = top_margin + img.height
         # 左图标处理
@@ -296,7 +297,7 @@ class WatermarkFilter(FilterProcessor):
             logo_size = canvas_height - footer_start_y
             # 缩放图标以适应底部高度 (正方形)
             left_logo = left_logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
-            canvas.paste(left_logo, (left_margin, footer_start_y), mask=left_logo if left_logo.mode == 'RGBA' else None)
+            canvas.alpha_composite(left_logo, (left_margin, footer_start_y))
             left_logo_width = logo_size
 
         if center_logo:
@@ -309,7 +310,7 @@ class WatermarkFilter(FilterProcessor):
             center_logo = resize_ctx.get_buffer()[0]
             center_x = (canvas.width - center_logo.width) // 2
             center_y = footer_start_y + ((canvas.height - footer_start_y) - center_logo.height) // 2
-            canvas.paste(center_logo, (center_x, center_y), mask=center_logo if center_logo.mode == 'RGBA' else None)
+            canvas.alpha_composite(center_logo, (center_x, center_y))
 
         def render_texts():
             return (
@@ -399,11 +400,9 @@ class WatermarkFilter(FilterProcessor):
                     rt_x = rb_x = min(rt_x, rb_x)
 
         # 6. 绘制文本元素
-        # 使用 mask 确保透明背景的文字能正确叠加
-        canvas.paste(left_top, (l_x, lt_y), mask=left_top if left_top.mode == 'RGBA' else None)
-        canvas.paste(left_bottom, (l_x, lb_y), mask=left_bottom if left_bottom.mode == 'RGBA' else None)
-        canvas.paste(right_top, (rt_x, rt_y), mask=right_top if right_top.mode == 'RGBA' else None)
-        canvas.paste(right_bottom, (rb_x, rb_y), mask=right_bottom if right_bottom.mode == 'RGBA' else None)
+        for text, position in ((left_top, (l_x, lt_y)), (left_bottom, (l_x, lb_y)),
+                               (right_top, (rt_x, rt_y)), (right_bottom, (rb_x, rb_y))):
+            canvas.alpha_composite(text if text.mode == 'RGBA' else text.convert('RGBA'), position)
 
         # 右图标处理 (逻辑类推：放置在右边距内侧)
         if right_logo:
@@ -413,13 +412,12 @@ class WatermarkFilter(FilterProcessor):
             delimiter_x = canvas_width - right_margin - max(right_top.width,
                                                             right_bottom.width) - 2 * common_spacing - delimiter.width
             delimiter_y = int(footer_start_y + elem_margin - logo_size * .05)
-            canvas.paste(delimiter, (delimiter_x, delimiter_y), mask=delimiter)
+            canvas.alpha_composite(delimiter, (delimiter_x, delimiter_y))
 
             right_logo = right_logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
             right_logo_x = delimiter_x - common_spacing - logo_size
             right_logo_y = footer_start_y + elem_margin
-            canvas.paste(right_logo, (right_logo_x, right_logo_y),
-                         mask=right_logo if right_logo.mode == 'RGBA' else None)
+            canvas.alpha_composite(right_logo, (right_logo_x, right_logo_y))
 
         # 7. 返回结果
         ctx.update_buffer([canvas]).save_buffer(self.name()).success()
@@ -430,7 +428,7 @@ class WatermarkFilter(FilterProcessor):
 
 class WatermarkWithTimestampFilter(FilterProcessor):
     def process(self, ctx: PipelineContext):
-        img = ctx.get_buffer()[0]
+        img = ctx.get_buffer()[0].copy()
 
         if "height" not in ctx:
             ctx.set("height", int(img.height * .02))
@@ -469,12 +467,12 @@ class RoundedCornerFilter(FilterProcessor):
             draw = ImageDraw.Draw(mask)
 
             # 绘制圆角矩形
-            draw.rounded_rectangle([(0, 0), (width, height)], radius=radius, fill=255)
+            draw.rounded_rectangle([(0, 0), (width - 1, height - 1)], radius=radius, fill=255)
 
             # 应用蒙版
             output = Image.new('RGBA', (width, height), (0, 0, 0, 0))
             output.paste(img, (0, 0))
-            output.putalpha(mask)
+            output.putalpha(ImageChops.multiply(img.getchannel('A'), mask))
 
             buffer.append(output)
         ctx.update_buffer(buffer).save_buffer(self.name()).success()
@@ -506,14 +504,14 @@ class ShadowFilter(FilterProcessor):
             # 1. 生成剪影阴影
             background = Image.new('RGBA', (full_width, full_height), (0, 0, 0, 0))
             shadow_layer = Image.new('RGBA', (w, h), shadow_color)
-            shadow_layer.putalpha(original_img.getchannel('A'))
+            shadow_layer.putalpha(ImageChops.multiply(original_img.getchannel('A'), shadow_layer.getchannel('A')))
             background.paste(shadow_layer, (padding, padding))
             # 2. 高斯模糊
             shadow_blurred = background.filter(ImageFilter.GaussianBlur(shadow_radius))
             # 3. 关键：应用透明度衰减曲线，消除边缘残留
             shadow_blurred = self._apply_alpha_falloff(shadow_blurred, falloff)
             # 4. 合成原图
-            shadow_blurred.paste(original_img, (padding, padding), mask=original_img)
+            shadow_blurred.alpha_composite(original_img, (padding, padding))
             buffer.append(shadow_blurred)
         ctx.update_buffer(buffer).save_buffer(self.name()).success()
 
@@ -600,15 +598,15 @@ class ShadowFilter(FilterProcessor):
 class CropFilter(FilterProcessor):
 
     def process(self, ctx: PipelineContext):
-        width = ctx.getint("width", 0)
-        height = ctx.getint("height", 0)
-        offset = json.loads(ctx.get("offset", "[]"))
+        offset = ctx.getlist("offset")
 
         buffer = []
         for img in ctx.get_buffer():
             img_width, img_height = img.size
 
             # 默认原图像尺寸
+            width = ctx.getint("width", 0)
+            height = ctx.getint("height", 0)
             if width <= 0:
                 width = img_width
             if height <= 0:

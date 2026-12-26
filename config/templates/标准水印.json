@@ -1,9 +1,10 @@
 [
   {
     "left_top": {
+      "height": "{{ [1, (vw(100) * 0.024)|round|int]|max }}",
       "text_segments": [
         {
-          "text": "{{ exif.CameraModelName|default('-') | replace('_', '') }}",
+          "text": "{{ exif.CameraModelName|default('-') }}",
           "color": "black",
           "font_path": "AlibabaPuHuiTi-2-85-Bold.otf",
           "is_bold": true
@@ -12,17 +13,20 @@
       "processor_name": "multi_rich_text"
     },
     "left_bottom": {
+      "height": "{{ [1, (vw(100) * 0.024)|round|int]|max }}",
       "processor_name": "rich_text",
       "text": "{{ exif.LensModel | default('-')}}",
       "color": "#242424"
     },
     "right_top": {
+      "height": "{{ [1, (vw(100) * 0.024)|round|int]|max }}",
       "processor_name": "rich_text",
-      "text": "{{exif.FocalLengthIn35mmFormat|replace(' ', '')|default('-')}} f/{{exif.AperatureValue or exif.FNumber|default('-')}} {{exif.ShutterSpeed or exif.ShutterSpeedValue|default('-')}}s ISO{{exif.ISO|default('0')}}",
+      "text": "{{(exif.FocalLengthIn35mmFormat or exif.FocalLength|default('-'))|replace(' ', '')}} f/{{exif.FNumber or exif.ApertureValue|default('-')}} {{exif.ShutterSpeed or exif.ShutterSpeedValue|default('-')}}s ISO{{exif.ISO|default('0')}}",
       "font_path": "AlibabaPuHuiTi-2-85-Bold.otf",
       "color": "#242424"
     },
     "right_bottom": {
+      "height": "{{ [1, (vw(100) * 0.024)|round|int]|max }}",
       "processor_name": "rich_text",
       "text": "{{(exif.DateTimeOriginal or exif.CreateDate or exif.DigitalCreationDate or exif.DateCreated or exif.DateTimeCreated or exif.DigitalCreationDateTime|default('0'))[:16]}}",
       "color": "#242424"
@@ -30,6 +34,7 @@
     "right_logo": "{{auto_logo()|replace('\\', '/')}}",
     "delimiter_color": "#D8D8D6",
     "right_alignment": "left",
+    "bottom_margin": "{{ [vw(8), 4]|max }}",
     "color": "white",
     "processor_name": "watermark"
   }

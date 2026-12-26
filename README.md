@@ -72,6 +72,30 @@ Put watermark images in the repository root `watermark/` folder. PNG, JPG, JPEG,
 
 ## Release notes / 更新日志
 
+### v2.1.11 - Windows x64
+
+- “logo居中”恢复原有大小，Logo 高度与底栏一致。
+- “标准水印”的底栏和文字按照片宽度缩放，裁切为正方形或竖图时保持比例。
+- 输出图片以只读方式预览，不再叠加可拖动水印。切回输入图片可继续调整位置。
+- 其余内置模板保持 v2.1.10 的效果。
+
+### v2.1.10 - Windows x64
+
+- 导出完成即恢复操作，可以直接点击“开始下一轮”。保留当前勾选和目录展开状态。
+- 输出列表按本轮结果更新，导出后不再重新扫描目录。若在应用外添加或删除了文件，可点击文件列表右上角的刷新按钮。
+- 此版沿用 v2.1.9 的模板和图像处理逻辑。
+
+### v2.1.9 - Windows x64
+
+请完整解压到新文件夹，双击 semi-utils.exe 启动。请保留同级的 config、exiftool 和 pyproject.toml。
+把照片放入 input，将自定义水印放入 watermark，处理结果会保存到 output。
+默认启用 GPS 地点查询。如需离线处理位置数据，可在 config/config.ini 的 [geocoding] 中设置 enabled = False。
+
+- 批处理增加原图保护、重名检测和失败回滚，改进并发导出与进度统计。
+- 修复空目录图标、深层目录选择和模板切换、另存为时的状态同步。
+- 修正旋转照片尺寸、拍摄参数、GPS 地点回退和模板中特殊字符的处理。
+- 改进运行时水印缩放与边界控制，修复透明度、裁剪和补边问题。
+
 ### v2.1.8 - 2026-06-28
 
 - Enlarged the image preview area and moved runtime controls into the lower workflow row.

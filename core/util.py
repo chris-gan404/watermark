@@ -9,7 +9,7 @@ import time
 from functools import wraps
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps, ExifTags
 from jinja2 import Template
 
 from core import BASE_DIR
@@ -19,6 +19,8 @@ from core.logger import logger
 
 if platform.system() == 'Windows':
     EXIFTOOL_PATH = BASE_DIR / 'exiftool' / 'exiftool.exe'
+    if not EXIFTOOL_PATH.exists():
+        EXIFTOOL_PATH = shutil.which('exiftool')
     ENCODING = 'gbk'
 elif shutil.which('exiftool') is not None:
     EXIFTOOL_PATH = shutil.which('exiftool')
@@ -28,15 +30,57 @@ else:
     ENCODING = 'utf-8'
 
 
+def _image_metadata(path) -> dict:
+    """Read basic tags locally, using the same orientation as the pipeline."""
+    with Image.open(path) as image:
+        exif = image.getexif()
+        width, height = image.size
+        if exif.get(274) in (5, 6, 7, 8):
+            width, height = height, width
+        result = {'ImageWidth': str(width), 'ImageHeight': str(height)}
+        try:
+            tags = {**exif, **exif.get_ifd(ExifTags.IFD.Exif)}
+            for tag, name in ((271, 'Make'), (272, 'CameraModelName'), (42036, 'LensModel'),
+                              (34855, 'ISO'), (36867, 'DateTimeOriginal'), (36868, 'CreateDate')):
+                if tags.get(tag):
+                    text = str(tags[tag]).strip()
+                    if tag in (36867, 36868):
+                        text = text.replace(':', '-', 2)
+                    result[name] = text
+            if tags.get(41989):
+                result['FocalLengthIn35mmFormat'] = f'{tags[41989]} mm'
+            if tags.get(37386):
+                result['FocalLength'] = f'{float(tags[37386]):g} mm'
+            if tags.get(33437):
+                result['FNumber'] = f'{float(tags[33437]):g}'
+            if tags.get(33434):
+                seconds = float(tags[33434])
+                if seconds > 0:
+                    result['ShutterSpeed'] = f'1/{round(1 / seconds)}' if seconds < 0.5 else f'{seconds:g}'
+            gps = exif.get_ifd(ExifTags.IFD.GPSInfo)
+            for key, name in ((2, 'GPSLatitude'), (4, 'GPSLongitude')):
+                if gps.get(key) and gps.get(key - 1):
+                    result[name] = ' '.join(str(float(part)) for part in gps[key])
+                    result[name + 'Ref'] = str(gps[key - 1])
+        except (TypeError, ValueError, OverflowError, OSError, ZeroDivisionError) as exc:
+            logger.warning(f"Invalid EXIF metadata: {exc}")
+        return result
+
+
 def get_exif(path) -> dict:
     """
     获取exif信息
     :param path: 照片路径
     :return: exif信息
     """
-    exif_dict = {}
     try:
-        output_bytes = subprocess.check_output([EXIFTOOL_PATH, '-d', '%Y-%m-%d %H:%M:%S%3f%z', path])
+        exif_dict = _image_metadata(path)
+    except OSError:
+        exif_dict = {}
+    if not EXIFTOOL_PATH or not Path(EXIFTOOL_PATH).is_file():
+        return exif_dict
+    try:
+        output_bytes = subprocess.check_output([EXIFTOOL_PATH, '-d', '%Y-%m-%d %H:%M:%S%3f%z', os.path.abspath(path)], timeout=30)
         output = output_bytes.decode('utf-8', errors='ignore')
 
         lines = output.splitlines()
@@ -53,14 +97,16 @@ def get_exif(path) -> dict:
             key = re.sub(r'\s+', '', key)
             key = re.sub(r'/', '', key)
             # 将键值对添加到字典中
-            exif_dict[key] = value
+            if key not in ('ImageWidth', 'ImageHeight') or key not in exif_dict:
+                exif_dict[key] = value
     except Exception as e:
         logger.error(f'get_exif error: {path} : {e}')
 
     return exif_dict
 
 
-def list_files(path: str, suffixes: set[str], depth: int = 0, max_depth: int = 20):
+def list_files(path: str, suffixes: set[str], depth: int = 0, max_depth: int = 20,
+               *, exclude: Path | None = None):
     """
     使用 pathlib 实现的版本
 
@@ -93,9 +139,9 @@ def list_files(path: str, suffixes: set[str], depth: int = 0, max_depth: int = 2
             if item.name.startswith('.'):
                 continue
             # 跳过符号链接，避免无限递归
-            if item.is_symlink():
+            if item.is_symlink() or item.is_junction() or item == exclude:
                 continue
-            children = list_files(str(item), suffixes, depth + 1, max_depth)
+            children = list_files(str(item), suffixes, depth + 1, max_depth, exclude=exclude)
             if children:
                 result.append({
                     'label': item.name,
@@ -105,7 +151,7 @@ def list_files(path: str, suffixes: set[str], depth: int = 0, max_depth: int = 2
 
         # 再处理文件
         for item in files:
-            if item.name.startswith('.'):
+            if item.name.startswith('.') or item.is_symlink():
                 continue
             if item.suffix.lower() in suffixes:
                 result.append({
@@ -140,8 +186,7 @@ def convert_heic_to_jpeg(path: str, quality: int = 90) -> io.BytesIO:
     """转换 HEIC 为 JPEG 字节流"""
     with Image.open(path) as img:
         icc_profile = img.info.get('icc_profile')
-        if img.mode in ('RGBA', 'P', 'LA'):
-            img = img.convert('RGB')
+        img = ImageOps.exif_transpose(img).convert('RGB')
 
         buffer = io.BytesIO()
         save_kwargs = {
@@ -167,7 +212,21 @@ def get_template_path(template_name: str) -> Path:
     Returns:
         模板文件的完整 Path 对象
     """
-    return templates_dir / f"{template_name}.json"
+    if (not isinstance(template_name, str) or not template_name.strip()
+            or any(char in template_name for char in '/\\:\0')):
+        raise ValueError("模板名称无效")
+    path = templates_dir / f"{template_name}.json"
+    if path.resolve().parent != templates_dir.resolve() or path.is_symlink():
+        raise ValueError("模板路径无效")
+    return path
+
+
+def _json_fragment(value):
+    # Template expressions are embedded in JSON strings. Escape interpolated
+    # values without escaping the literal JSON surrounding each expression.
+    if isinstance(value, str) and not hasattr(value, '__html__'):
+        return json.dumps(value, ensure_ascii=False)[1:-1]
+    return value
 
 
 def get_template(template_name: str) -> Template:
@@ -183,7 +242,7 @@ def get_template(template_name: str) -> Template:
     template_path = get_template_path(template_name)
     with open(template_path, encoding='utf-8') as f:
         template_str = f.read()
-    template = Template(template_str)
+    template = Template(template_str, finalize=_json_fragment)
     template.globals['vh'] = vh
     template.globals['vw'] = vw
     template.globals['auto_logo'] = auto_logo
@@ -233,9 +292,9 @@ def create_template(template_name: str, content: str = '[]') -> None:
         FileExistsError: 如果模板文件已存在
     """
     template_path = get_template_path(template_name)
-    if template_path.exists():
-        raise FileExistsError(f"模板 '{template_name}' 已存在")
-    save_template(template_name, content)
+    template_path.parent.mkdir(parents=True, exist_ok=True)
+    with template_path.open('x', encoding='utf-8') as f:
+        f.write(content)
 
 
 def list_templates() -> list[str]:
@@ -247,4 +306,4 @@ def list_templates() -> list[str]:
     """
     if not templates_dir.exists():
         return []
-    return [f.stem for f in templates_dir.glob('*.json')]
+    return sorted(f.stem for f in templates_dir.glob('*.json') if f.is_file() and not f.is_symlink())

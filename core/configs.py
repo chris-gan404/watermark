@@ -9,7 +9,7 @@ logos_dir = BASE_DIR / 'config' / 'logos'
 templates_dir = BASE_DIR / 'config' / 'templates'
 
 def load_config() -> configparser.ConfigParser:
-    config = configparser.ConfigParser()
+    config = configparser.ConfigParser(interpolation=None)
     config.read(CONFIG_PATH, encoding='utf-8')
     return config
 

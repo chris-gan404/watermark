@@ -125,11 +125,21 @@ jobs:
       with:
         name: Semi-Utils ${{ github.ref_name }}
         body: |
-          Changes:
-          - Enlarge the image preview area and move runtime controls into the lower workflow row.
-          - Make runtime watermark preview/export strictly opt-in via the checkbox.
-          - Remove the separate runtime watermark export action; runtime watermarks now follow the main batch process.
-          - Improve portrait EXIF watermark sizing for mobile-style bottom metadata bars.
-          - Truncate long address/location text with `...` to avoid overlap.
-          - Preserve safe output behavior for files outside the configured input folder.
+          ## Windows x64
+
+          下载并完整解压 `${{ steps.artifact_name.outputs.artifact_name }}.zip`，双击 `semi-utils.exe` 启动。升级前请备份自定义模板、配置和水印。新版需要配套的 `config` 和 `exiftool` 文件夹及 `pyproject.toml`。
+
+          ## 自 v2.1.8 以来的更新
+
+          - “logo居中”恢复原有大小。“标准水印”按图片宽度缩放，裁切为方图或竖图后仍能保持比例。
+          - 仅在输入图上拖动水印。输出预览只显示已保存的成品，切回输入图时保留水印位置。
+          - 导出完成后可直接开始下一轮，保留原有选择和目录展开状态，无需重新扫描目录。
+          - 批处理增加原图保护和同名冲突检查，导出失败时保留已有文件。
+          - 修复空目录图标、深层文件选择、模板切换和另存为，并改进 EXIF 方向、地点、透明度和裁剪处理。
+
+          默认模板为“标准时间加地点”，默认开启覆盖已有输出和 GPS 地点查询。使用含 GPS 的照片时，地点查询可能将坐标发送到配置的服务。若需关闭，请在 `config/config.ini` 的 `[geocoding]` 中设置 `enabled = False`。
+
+          ## English
+
+          Extract the entire Windows x64 ZIP and launch `semi-utils.exe`. This release restores the centered logo size, scales the standard watermark with photo width, and makes exported previews read-only. Start another batch immediately without rescanning folders. Existing outputs are protected if a batch item fails. The default settings allow overwriting existing outputs and looking up GPS coordinates online. To disable location lookup, set `enabled = False` in `[geocoding]` in `config/config.ini`.
         files: ${{ steps.artifact_name.outputs.artifact_name }}.zip

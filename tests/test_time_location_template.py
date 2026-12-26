@@ -72,13 +72,24 @@ class TimeLocationTemplateTests(unittest.TestCase):
         exif = {'DateTimeOriginal': '2026:06:19 11:30:00'}
         self.assertEqual(time_with_location(exif), '2026:06:19 11:30')
 
+    def test_long_location_allows_more_text_before_ellipsis(self):
+        exif = {
+            'DateTimeOriginal': '2026:06:19 11:30:00',
+            'State': 'Queensland',
+            'Location': 'Brisbane City Riverside Walk',
+        }
+        self.assertEqual(
+            time_with_location(exif),
+            '2026:06:19 11:30 · Queensland Brisbane City Rive...',
+        )
+
     def test_new_template_renders_valid_pipeline_json(self):
         rendered = get_template('标准时间加地点').render({
             'exif': {
                 'ImageWidth': '6000',
                 'ImageHeight': '4000',
                 'DateTimeOriginal': '2026:06:19 11:30:00',
-                'CameraModelName': 'Camera',
+                'CameraModelName': 'NIKON Z6_3',
                 'LensModel': 'Lens',
                 'FocalLengthIn35mmFormat': '35 mm',
                 'FNumber': '2.8',
@@ -91,6 +102,10 @@ class TimeLocationTemplateTests(unittest.TestCase):
         self.assertEqual(
             pipeline[0]['right_bottom']['text'],
             '2026:06:19 11:30 · Brisbane',
+        )
+        self.assertEqual(
+            pipeline[0]['left_top']['text_segments'][0]['text'],
+            'NIKON Z6_3',
         )
         self.assertEqual(len(pipeline), 1)
         self.assertEqual(pipeline[0]['processor_name'], 'watermark')

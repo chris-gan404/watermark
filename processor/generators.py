@@ -78,7 +78,7 @@ class SolidColorGenerator(Generator):
 
     def process(self, ctx: PipelineContext):
         width, height = ctx.getint("width"), ctx.getint("height")
-        color = ctx.get("color")
+        color = ctx.getcolor("color", (0, 0, 0, 0))
         image = Image.new("RGBA", (width, height), color)
         ctx.update_buffer([image]).success()
 
@@ -145,10 +145,10 @@ def _draw_gradient_numpy(
     elif direction == Direction.DIAGONAL:
         t = (xx + yy) / (width + height - 2) if (width + height) > 2 else np.zeros_like(xx, dtype=float)
     elif direction == Direction.RADIAL:
-        cx, cy = width / 2, height / 2
+        cx, cy = (width - 1) / 2, (height - 1) / 2
         dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
         max_dist = np.sqrt(cx ** 2 + cy ** 2)
-        t = np.clip(dist / max_dist, 0, 1)
+        t = np.clip(dist / max_dist, 0, 1) if max_dist else np.zeros_like(dist)
     else:
         t = np.zeros((height, width), dtype=float)
 
@@ -172,7 +172,7 @@ def _draw_gradient_numpy(
 
 class GradientColorGenerator(Generator):
     def process(self, ctx: PipelineContext):
-        width, height = ctx.get("width"), ctx.get("height")
+        width, height = ctx.getint("width"), ctx.getint("height")
         start_color = ctx.get("start_color")
         end_color = ctx.get("end_color")
         direction = ctx.getenum("direction", Direction.HORIZONTAL, Direction)  # horizontal, vertical, diagonal
@@ -263,7 +263,7 @@ class MultiRichTextGenerator(Generator):
         text_segments: List[TextSegment] = TextSegment.from_dicts(ctx.get("text_segments"))
         text_alignment = ctx.get("text_alignment")
         text_spacing = ctx.getint("text_spacing")
-        height = ctx.get("height", 100)
+        height = ctx.getint("height", 100)
 
         text_images = []
         for segment in text_segments:

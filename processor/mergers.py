@@ -1,4 +1,3 @@
-import json
 from abc import ABC
 from typing import List
 
@@ -32,8 +31,8 @@ class AlignmentMerger(Merger):
         horizontal_alignment = ctx.getenum("horizontal_alignment", Alignment.CENTER, Alignment)
         vertical_alignment = ctx.getenum("vertical_alignment", Alignment.CENTER, Alignment)
         background: tuple = ctx.getcolor("background", (255, 255, 255, 0))  # 默认透明
-        offsets = json.loads(ctx.get("offsets", "[]"))
-        weights = json.loads(ctx.get("weights", "[]"))
+        offsets = ctx.getlist("offsets")
+        weights = ctx.getlist("weights")
 
         if not buffer:
             return
@@ -64,8 +63,7 @@ class AlignmentMerger(Merger):
             img_y += offset_y
             # 确保图片是 RGBA 模式以正确处理透明度
             paste_img = img if img.mode == 'RGBA' else img.convert('RGBA')
-            # 粘贴图片到画布（使用 alpha 通道作为蒙版）
-            canvas.paste(paste_img, (img_x, img_y), paste_img)
+            canvas.alpha_composite(paste_img, (img_x, img_y))
         ctx.update_buffer([canvas]).save_buffer(self.name()).success()
 
     def name(self) -> str:
@@ -81,7 +79,7 @@ class ConcatMerger(Merger):
         background = ctx.getcolor("background", (255, 255, 255, 0))  # 默认透明
 
         # 确保所有图片都是 RGBA 模式
-        images = [img.convert("RGBA") if img.mode == "RGB" else img for img in buffer]
+        images = [img.convert("RGBA") if img.mode != "RGBA" else img for img in buffer]
 
         # 计算输出尺寸
         if direction == Direction.HORIZONTAL:
@@ -102,12 +100,12 @@ class ConcatMerger(Merger):
             if direction == Direction.HORIZONTAL:
                 # 计算 y 偏移（垂直对齐）
                 y_offset = _calc_offset(img.height, max_height, alignment)
-                canvas.paste(img, (current_pos, y_offset), img)
+                canvas.alpha_composite(img, (current_pos, y_offset))
                 current_pos += img.width + spacing
             else:  # VERTICAL
                 # 计算 x 偏移（水平对齐）
                 x_offset = _calc_offset(img.width, max_width, alignment)
-                canvas.paste(img, (x_offset, current_pos), img)
+                canvas.alpha_composite(img, (x_offset, current_pos))
                 current_pos += img.height + spacing
         ctx.update_buffer([canvas]).save_buffer(self.name()).success()
 

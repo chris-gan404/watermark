@@ -117,7 +117,7 @@ def _format_state_city(address: dict) -> str:
     return ' '.join(dict.fromkeys(part for part in (state, locality) if part))
 
 
-def reverse_geocode_state_city(latitude: float, longitude: float) -> str:
+def reverse_geocode_state_city(latitude: float, longitude: float, *, cache_only=False) -> str:
     global _last_request_at
 
     config = load_config()
@@ -137,6 +137,8 @@ def reverse_geocode_state_city(latitude: float, longitude: float) -> str:
     with _cache_lock:
         if cache_key in cache:
             return cache[cache_key]
+    if cache_only:
+        return ''
     user_agent = config.get(
         'geocoding',
         'user_agent',

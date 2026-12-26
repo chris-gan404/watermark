@@ -1,9 +1,13 @@
 import json
 import math
 import os
+import subprocess
+import sys
+import tempfile
 import threading
 import webbrowser
-import tempfile
+from functools import partial
+from io import BytesIO
 from copy import deepcopy
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +20,7 @@ from PIL import Image, ImageEnhance, ImageOps
 
 from core import BASE_DIR, CONFIG_PATH
 from core.configs import load_config, load_project_info
+from core.jinja2renders import time_with_location
 from core.logger import logger, init_from_config
 from core.util import (list_files, log_rt, get_exif, convert_heic_to_jpeg, get_template, get_template_content,
                        list_templates, get_template_path, create_template)
@@ -90,7 +95,7 @@ def _staged_file(target: Path):
         temporary.unlink(missing_ok=True)
 
 
-def _overlay(image: Image.Image, name: str, x: float, y: float, scale: float, opacity: float):
+def _overlay(image: Image.Image, name: str, x: float, y: float, scale: float, opacity: float, anchor=None):
     watermark_path = _get_watermark_path(name)
     base = image.convert("RGBA")
     with Image.open(watermark_path) as watermark_image:
@@ -112,6 +117,10 @@ def _overlay(image: Image.Image, name: str, x: float, y: float, scale: float, op
 
     paste_x = min(max(0, int(base.width * x)), max(0, base.width - watermark.width))
     paste_y = min(max(0, int(base.height * y)), max(0, base.height - watermark.height))
+    if anchor is not None:
+        # Preserve the chosen anchor for mixed landscape and portrait batches.
+        paste_x = (base.width - watermark.width) * (anchor % 3) // 2
+        paste_y = (base.height - watermark.height) * (anchor // 3) // 2
     base.alpha_composite(watermark, (paste_x, paste_y))
     return base if 'A' in image.getbands() or 'transparency' in image.info else base.convert('RGB')
 
@@ -162,6 +171,11 @@ def _runtime_watermark_from_request(data: dict) -> dict | None:
 
     _get_watermark_path(watermark_name)
     options = {'name': watermark_name}
+    anchor = watermark.get('anchor')
+    if anchor is not None:
+        if type(anchor) is not int or not 0 <= anchor <= 8:
+            raise ValueError('水印位置无效')
+        options['anchor'] = anchor
     for key, default in (('x', 0.05), ('y', 0.05), ('scale', 0.2), ('opacity', 1)):
         try:
             value = float(watermark.get(key, default))
@@ -346,6 +360,120 @@ def get_file():
         return jsonify({'error': str(e)}), 500
 
 
+def _template_steps(template, source, exif, files):
+    return json.loads(template.render(
+        exif=exif, filename=source.stem, file_dir=source.absolute().parent.as_posix(),
+        file_path=source.as_posix(), files=files,
+    ))
+
+
+def _preview_dimensions(step, ratio):
+    # Render Jinja expressions at the original size first. This way fixed pixel
+    # margins and relative vw/vh values are both scaled exactly once.
+    lengths = {'width', 'height', 'left_margin', 'right_margin', 'top_margin', 'bottom_margin',
+               'border_radius', 'blur_radius', 'shadow_radius', 'spacing', 'text_spacing',
+               'middle_spacing', 'delimiter_width', 'center_logo_height', 'center_height'}
+
+    def scale(value):
+        if isinstance(value, list):
+            return [scale(item) for item in value]
+        number = int(value)
+        return max(1, round(number * ratio)) if number > 0 else round(number * ratio)
+
+    for key, value in step.items():
+        if isinstance(value, dict):
+            _preview_dimensions(value, ratio)
+        elif key in lengths and value is not None:
+            step[key] = scale(value)
+        elif key in ('offset', 'offsets'):
+            step[key] = scale(json.loads(value) if isinstance(value, str) else value)
+
+
+def _render_preview(source, image, template):
+    exif = get_exif(str(source))
+    ratio = image.width / int(exif['ImageWidth'])
+    # Browsing photos must not trigger a GPS lookup or write intermediate files.
+    template.globals['time_with_location'] = partial(time_with_location, cache_only=True)
+    steps = _template_steps(template, source, exif, [str(source)])
+    exif.update(ImageWidth=image.width, ImageHeight=image.height)
+    for step in steps:
+        if ratio < 1:
+            _preview_dimensions(step, ratio)
+        step['save_buffer'] = False
+        # Blur templates load the source a second time for the background.
+        if step.get('buffer_path') == [source.as_posix()]:
+            step.update(buffer=[image.copy()], buffer_loaded=True)
+    return start_process(steps, str(source), initial_buffer=[image], exif=exif)
+
+
+_preview_slots = threading.BoundedSemaphore(2)
+
+
+@api.get('/api/v1/preview')
+def image_preview():
+    thumbnail = request.args.get('kind') == 'thumbnail'
+    try:
+        source = Path(request.args.get('path', '')).resolve()
+        with _config_lock:
+            settings = config['DEFAULT']
+            roots = [Path(settings['input_folder']).resolve()]
+            if thumbnail:
+                roots.append(Path(settings['output_folder']).resolve())
+            suffixes = {s.strip().lower() for s in settings['supported_file_suffixes'].split(',')}
+            if (source.suffix.lower() not in suffixes or not any(source.is_relative_to(root) for root in roots)
+                    or not source.is_file()):
+                return jsonify(error='找不到照片'), 404
+            if thumbnail:
+                stamp = source.stat()
+                etag = f'{stamp.st_mtime_ns}-{stamp.st_size}'
+                if request.if_none_match.contains(etag):
+                    return Response(status=304)
+            else:
+                template = get_template(config['render']['template_name'])
+
+        with _preview_slots, Image.open(source) as original:
+            size = 144 if thumbnail else 1600
+            profile = original.info.get('icc_profile')
+            original.thumbnail((size, size), Image.Resampling.LANCZOS)
+            image = ImageOps.exif_transpose(original)
+            if not thumbnail:
+                image = _render_preview(source, image, template)
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
+            image = image.convert('RGBA' if not thumbnail and source.suffix.lower() == '.png' else 'RGB')
+            image.info.clear()
+            result = BytesIO()
+            image.save(result, 'PNG' if image.mode == 'RGBA' else 'JPEG', quality=92, icc_profile=profile)
+        response = Response(result.getvalue(), mimetype='image/png' if image.mode == 'RGBA' else 'image/jpeg')
+        if thumbnail:
+            response.set_etag(etag)
+            response.headers['Cache-Control'] = 'private, no-cache'
+        else:
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+    except Exception as exc:
+        logger.warning(f'预览失败: {exc}')
+        return jsonify(error=f'无法生成预览: {exc}'), 422
+
+
+@api.post('/api/v1/open-output')
+def open_output():
+    # Only open the configured local directory from the local UI.
+    if (request.remote_addr not in ('127.0.0.1', '::1') or not request.is_json
+            or request.headers.get('Origin') != request.host_url.rstrip('/')):
+        return jsonify(error='请在本机打开输出目录'), 403
+    try:
+        folder = Path(config['DEFAULT']['output_folder']).absolute()
+        if str(folder).startswith(('\\\\', '//')) or not folder.is_dir():
+            return jsonify(error='本地输出目录不存在，请先导出照片'), 404
+        if sys.platform == 'win32':
+            os.startfile(folder)
+        else:
+            subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', str(folder)])
+        return '', 204
+    except OSError as exc:
+        return jsonify(error=str(exc)), 400
+
+
 @api.route('/api/v1/watermarks', methods=['GET'])
 def list_watermarks():
     watermarks = [
@@ -449,12 +577,9 @@ def handle_process():
             return 'skipped'
 
         exif = get_exif(input_path)
-        rendered = template.render(
-            exif=exif, filename=source.stem, file_dir=source.absolute().parent.as_posix(),
-            file_path=source.as_posix(), files=input_files,
-        )
+        steps = _template_steps(template, source, exif, input_files)
         with _staged_file(output_path) as temp:
-            start_process(json.loads(rendered), input_path, output_path=str(temp),
+            start_process(steps, input_path, output_path=str(temp),
                           exif=exif, export_config=settings,
                           before_export=(lambda image: _overlay(image, **runtime_watermark)) if runtime_watermark else None)
             with _output_lock:
@@ -493,7 +618,8 @@ def handle_process():
                         folder = folder / part
                         output.append({'label': part, 'value': str(folder)})
                 yield sse('progress', total=total_count, processed=processed, **counts,
-                          current=name, percent=processed * 100 // total_count, error=error, output=output,
+                          current=name, source=path, status=status, percent=processed * 100 // total_count,
+                          error=error, output=output,
                           message=f'{labels[status]}: {name}')
 
         yield sse('complete', total=total_count, processed=total_count, percent=100, **counts,

@@ -52,7 +52,7 @@ def _first_exif_value(exif: dict, keys: tuple[str, ...]) -> str:
     return ''
 
 
-def exif_location(exif: dict) -> str:
+def exif_location(exif: dict, *, cache_only=False) -> str:
     """Return a state/locality label, resolving GPS when necessary."""
     exif = exif or {}
     state = _first_exif_value(
@@ -70,7 +70,7 @@ def exif_location(exif: dict) -> str:
 
     coordinates = extract_gps_coordinates(exif)
     if coordinates:
-        resolved = reverse_geocode_state_city(*coordinates)
+        resolved = reverse_geocode_state_city(*coordinates, cache_only=cache_only)
         if resolved:
             return resolved
 
@@ -81,11 +81,11 @@ def exif_location(exif: dict) -> str:
     return ''
 
 
-def time_with_location(exif: dict) -> str:
+def time_with_location(exif: dict, *, cache_only=False) -> str:
     """Format standard timestamp and append EXIF location when present."""
     exif = exif or {}
     timestamp = (_first_exif_value(exif, DATE_KEYS) or '0')[:16]
-    location = _ellipsize(exif_location(exif), MAX_LOCATION_CHARS)
+    location = _ellipsize(exif_location(exif, cache_only=cache_only), MAX_LOCATION_CHARS)
     return f'{timestamp} · {location}' if location else timestamp
 
 

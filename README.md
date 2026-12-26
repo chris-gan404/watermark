@@ -54,9 +54,9 @@ Location reverse-geocoding can be configured in `config/config.ini`. Results are
 
 ### Runtime watermark / 运行时水印
 
-Put watermark images in the repository root `watermark/` folder. PNG, JPG, JPEG, and WebP files are supported. After starting the web app, select a preview image, enable the "运行时水印" checkbox, choose a watermark, adjust its size and opacity, drag it to the desired position, and click the main "开始执行" button. If the checkbox is not enabled, runtime watermark preview and export are both disabled. The exported image is written to the configured output folder while preserving the source ICC color profile when available.
+Put PNG, JPG, JPEG or WebP files in `watermark/`. Click an input photo to preview it and check the photos you want to export. Choose a template at the top. Enable “启用图片水印” to add an optional overlay. In “效果”, drag the watermark or select a grid position, adjust its size and opacity, then click “开始导出”. The output tab is read-only. Exports retain the source ICC profile when available.
 
-将水印图片放入项目根目录的 `watermark/` 文件夹，支持 PNG、JPG、JPEG 和 WebP。启动网页后，先选择需要预览的图片，勾选“运行时水印”，选择水印并调整大小、透明度和位置，然后点击主流程的“开始执行”。如果未勾选该选项，预览和导出都不会添加运行时水印。导出的图片会写入配置的输出目录，并在可用时保留源图 ICC 色彩配置。
+将 PNG、JPG、JPEG 或 WebP 素材放入 `watermark/`。点击输入照片可预览，勾选要导出的照片，在顶部选择模板。如需叠加图片水印，打开右侧“启用图片水印”，在“效果”视图拖动水印或选择九宫格位置，调整大小和透明度，点击“开始导出”。关闭图片水印时仅应用模板。输出页只读，导出文件保留可用的原图 ICC 色彩配置。
 
 ## Templates / 模板
 
@@ -71,6 +71,14 @@ Put watermark images in the repository root `watermark/` folder. PNG, JPG, JPEG,
 | [center_logo](./static/center_logo.json) | Center logo watermark with customizable text around it.<br>中心 Logo 水印，可自定义四周文字内容。 | ![center_logo](./static/center_logo.jpeg) |
 
 ## Release notes / 更新日志
+
+### v2.2.0
+
+- 桌面三栏工作区支持浅色、深色和跟随系统。界面素材随程序打包，可离线加载。
+- 文件列表支持搜索、缩略图、全选、反选和取消全选。搜索时批量选择仅作用于匹配项。双击照片放大，按 Esc 退出。
+- 顶部选择模板立即保存并应用。通过“设置 → 高级设置”编辑、新建或另存 JSON 模板。
+- “效果”和“对比”使用单张照片渲染，预览长边最多 1600 像素，100% 显示当前预览像素。预览只使用已有地点信息和本地缓存。正式导出使用原始分辨率和原有位置查询配置，细节、地点文字与预览可能有差异。
+- 九宫格按每张成图的宽高定位。拖动时自动吸附中心和边缘，按住 Alt 取消吸附。选中水印后可用方向键微调，Shift 加大步长，滚轮调整大小。
 
 ### v2.1.11 - Windows x64
 

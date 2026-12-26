@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('./templates', './templates')],
+    datas=[('./templates', './templates'), ('./static/ui', './static/ui'), ('./static/*.jpeg', './static')],
     hiddenimports=[
         'processor.filters',
         'processor.generators',

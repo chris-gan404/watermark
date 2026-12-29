@@ -39,20 +39,25 @@ Windows x64 用户完整解压下载的 ZIP，双击 `semi-utils.exe`。请保�
 
 点模板名可以查看程序实际读取的 JSON。网页会记住上次选的模板。
 
-| 模板 | 照片上会显示什么 | 版式示例 |
-| --- | --- | --- |
-| [标准水印](./config/templates/标准水印.json) | 白色底栏左边是机身和镜头，右边是品牌 Logo、拍摄参数和时间。 | [查看](./static/standard1.jpeg) |
-| [标准水印2](./config/templates/标准水印2.json) | 保留底栏，给照片加上圆角、阴影和白边。 | [查看](./static/standard2.jpeg) |
-| [标准时间加地点](./config/templates/标准时间加地点.json)（默认） | 在拍摄时间后加上地点。找不到地点时只显示时间。 | [与标准水印共用示意图](./static/standard1.jpeg) |
-| [logo居中](./config/templates/logo居中.json) | 相机品牌 Logo 放在白色底栏正中，两侧默认留空。 | [查看](./static/center_logo.jpeg) |
-| [背景模糊](./config/templates/背景模糊.json) | 用原图的模糊副本铺满背景，照片下方用两行居中的白字显示机型和拍摄参数。 | [查看](./static/blur.jpeg) |
-| [尼康专用背景模糊](./config/templates/尼康专用背景模糊.json) | 和「背景模糊」布局相同，机型中的 Z 用红色标出，适合尼康 Z 系列。 | [查看](./static/nikon_blur.jpeg) |
-| [右下角参数](./config/templates/右下角参数.json) | 直接在照片右下角用白字标出焦距、光圈、快门和 ISO。 | [查看](./static/normal1.jpeg) |
-| [文件夹名+右下角参数](./config/templates/文件夹名+右下角参数.json) | 右下角的橙色文字是照片所在的文件夹名和时间，例如 `京都  2026-01-10 15:56`。 | [查看](./static/normal2.jpeg) |
+| [标准水印](./config/templates/标准水印.json) | [标准水印2](./config/templates/标准水印2.json) |
+| --- | --- |
+| <img src="./static/standard1.jpeg" width="440" alt="标准水印，照片下方是白色参数栏"> | <img src="./static/standard2.jpeg" width="440" alt="标准水印2，照片周围有白边、圆角和阴影"> |
+| 白色底栏左边是机身和镜头，右边是品牌 Logo、拍摄参数和时间。 | 保留底栏，给照片加上圆角、阴影和白边。 |
 
-<img src="./static/standard2.jpeg" width="560" alt="标准水印2 示例，带圆角和阴影的照片下方是尼康机身、镜头、拍摄参数和时间">
+| [标准时间加地点](./config/templates/标准时间加地点.json)（默认） | [logo居中](./config/templates/logo居中.json) |
+| --- | --- |
+| <img src="./static/standard1.jpeg" width="440" alt="标准时间加地点的底栏布局，借用标准水印示例，图中未显示地名"> | <img src="./static/center_logo.jpeg" width="440" alt="logo居中，品牌 Logo 位于白色底栏正中"> |
+| 拍摄时间后会加上地名。示例图与「标准水印」共用，展示的是没有地名时的布局。 | 相机品牌 Logo 放在白色底栏正中，两侧默认留空。 |
 
-上图是「标准水印2」的效果。
+| [背景模糊](./config/templates/背景模糊.json) | [尼康专用背景模糊](./config/templates/尼康专用背景模糊.json) |
+| --- | --- |
+| <img src="./static/blur.jpeg" width="440" alt="背景模糊，机型和拍摄参数居中显示在照片下方"> | <img src="./static/nikon_blur.jpeg" width="440" alt="尼康专用背景模糊，机型中的 Z 用红色标出"> |
+| 用原图的模糊副本铺满背景，照片下方用两行居中的白字显示机型和拍摄参数。 | 机型中的 Z 用红色标出，适合尼康 Z 系列。 |
+
+| [右下角参数](./config/templates/右下角参数.json) | [文件夹名+右下角参数](./config/templates/文件夹名+右下角参数.json) |
+| --- | --- |
+| <img src="./static/normal1.jpeg" width="440" alt="右下角参数，白色拍摄参数直接叠在照片上"> | <img src="./static/normal2.jpeg" width="440" alt="文件夹名和时间以橙色显示在照片右下角"> |
+| 右下角的白字依次是焦距、光圈、快门和 ISO。 | 右下角的橙色文字是照片所在的文件夹名和时间，例如 `京都  2026-01-10 15:56`。 |
 
 「尼康专用背景模糊」里的红色 Z 使用 `SpecialAlphabets P04 Regular.otf`。仓库没有附带这款字体，程序找不到它时会用默认字体，字形可能与示例不同。
 
